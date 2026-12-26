@@ -22,12 +22,13 @@ The homework in the screenshots is made up.
 - See what to do next, ordered by priority and date, and watch the progress ring fill.
 - **Plan my week:** tap when school ends and it fits study blocks into your free time. Activities and days off are optional.
 - **Study tools:** paste your notes, or add a PDF or Word file, and get flashcards, practice questions and a practice test. You can fix any card or write your own.
+- **Math:** pick your topics (or paste your test outline) to get concept cards and practice problems with worked solutions. Set the assignment's subject to Math. Topics: integers and order of operations, fractions, percents, ratios and rates, exponent laws, linear equations, slope, systems, expanding, factoring, quadratics, Pythagorean theorem, trigonometry, area and volume, mean, median and mode.
 - **Chat:** ask about something in your notes, or say "quiz me".
 - Rename and recolour subjects.
 - Save a backup file, restore it, or reset everything.
 - Three colour themes, light and dark mode, and it works on a phone.
 
-**How the study tools work:** they use simple rules, not AI. Lines like `Mitochondria: makes energy`, sentences like "Osmosis is ...", lists under a heading, questions followed by answers, and sentences with a year work best. Plain paragraphs give fewer cards, and photos cannot be read.
+**How the study tools work:** they use built-in math problems and simple rules, not AI. Outside math, lines like `Mitochondria: makes energy`, sentences like "Osmosis is ...", lists under a heading, questions followed by answers, and sentences with a year work best. Plain paragraphs give fewer cards, and photos cannot be read.
 
 **The chat is not AI.** It quotes the matching lines from your notes and checks quiz answers. If your notes do not cover something, it says so.
 
