@@ -328,6 +328,9 @@
   .toast span{ overflow-wrap:anywhere; min-width:0; }
   .toast .chip{ flex:0 0 auto; background:var(--surface); color:var(--ink); }
 
+  @media (max-width:430px){ #studyTabs{ gap:4px; } #studyTabs button{ padding-left:8px; padding-right:8px; flex:1 0 auto; } }
+  .fcard span, .feedback span{ white-space:pre-line; }
+  .chip.strong{ background:var(--accent); border-color:var(--accent); color:var(--bg); }
   .card-form{ display:flex; flex-direction:column; gap:12px; }
   .card-form textarea.big{ min-height:72px; }
   #cardsBody > *{ flex-shrink:0; }
@@ -446,9 +449,9 @@
     </div>
     <div class="group" id="s-privacy">
       <h4>Privacy</h4>
-      <p class="hint">Your homework, flashcards, subjects, school times and study plan stay in this browser. They are not sent to a server or to any AI, and there is no account.</p>
+      <p class="hint">Your homework, notes, flashcards, questions, subjects, school times and study plan stay in this browser. They are not sent to a server or to any AI, and there is no account.</p>
       <p class="hint">They are kept until you reset the app or clear your browser data. Anyone who uses this browser can see them.</p>
-      <p class="hint">You can’t upload PDFs or notes files yet, because the AI study tools aren’t switched on.</p>
+      <p class="hint">PDF and Word files are read inside your browser and are not uploaded. Only their text is saved. The first time, the page downloads a file reader from cdnjs, which can see your internet address.</p>
       <p class="hint">The page loads its fonts from Google Fonts, and the site it is hosted on can see your internet address, like any website.</p>
     </div>
   </div>
@@ -457,18 +460,16 @@
 <dialog id="weekDialog" aria-labelledby="weekDialog-title">
   <form class="sheet" id="weekForm" novalidate>
     <div class="sheet-head"><h3 id="weekDialog-title">My week</h3><button type="button" class="ghost" id="weekClose">Close</button></div>
-    <div class="two">
       <label class="field">School ends
         <input id="w-end" type="time">
       </label>
+    <p class="hint" id="w-hint"></p>
+    <details class="advanced">
+      <summary>More: activities, days off, study hours</summary>
+      <div class="stack">
       <label class="field">Travel home (min)
         <input id="w-travel" type="number" min="0" max="240" step="5" inputmode="numeric">
       </label>
-    </div>
-    <p class="hint" id="w-hint"></p>
-    <details class="advanced">
-      <summary>More</summary>
-      <div class="stack">
         <div class="two">
           <label class="field">Weekday stop
             <input id="w-cutoff" type="time">
@@ -486,8 +487,6 @@
           </label>
         </div>
       </div>
-    </details>
-
     <div class="group">
       <h4>Activities</h4>
       <div id="act-list"></div>
@@ -533,8 +532,10 @@
       <button type="button" class="chip" id="off-add">Add days off</button>
     </div>
 
+    </details>
+
     <p class="error" id="w-error" role="alert" hidden></p>
-    <button class="primary" type="submit">Plan my week</button>
+    <button class="primary" type="submit">Update my week</button>
   </form>
 </dialog>
 
@@ -546,14 +547,37 @@
   </div>
 </dialog>
 
+<dialog id="studyDialog" aria-labelledby="studyTitle" class="study">
+  <div class="study-wrap">
+    <header class="study-head">
+      <div><h3 id="studyTitle"></h3><p id="studySub"></p></div>
+      <button type="button" class="ghost" id="studyClose">Close</button>
+    </header>
+    <nav class="study-tabs" id="studyTabs" role="tablist" aria-label="Study tools"></nav>
+    <section class="study-body" id="studyBody" role="tabpanel"></section>
+  </div>
+</dialog>
+
+<dialog id="askDialog" aria-labelledby="askDialog-title">
+  <form class="sheet" id="askForm" novalidate>
+    <div class="sheet-head"><h3 id="askDialog-title">When does school end?</h3><button type="button" class="ghost" id="askClose">Close</button></div>
+    <p class="hint">That is all it needs. Study starts 30 minutes later.</p>
+    <div class="chips" id="ask-times" role="group" aria-label="Pick a time"></div>
+    <label class="field">Another time
+      <input id="ask-other" type="time">
+    </label>
+    <p class="error" id="ask-error" role="alert" hidden></p>
+    <button class="primary" type="submit">Plan my week</button>
+  </form>
+</dialog>
+
 <dialog id="cardsDialog" aria-labelledby="cardsTitle" class="study">
   <div class="study-wrap">
     <header class="study-head">
       <div><h3 id="cardsTitle"></h3><p id="cardsSub"></p></div>
-      <button type="button" class="ghost" id="cardsClose">Close</button>
+      <button type="button" class="ghost" id="cardsClose">Done</button>
     </header>
-    <nav class="study-tabs" id="cardsTabs" role="tablist" aria-label="Flashcards"></nav>
-    <section class="study-body" id="cardsBody" role="tabpanel"></section>
+    <section class="study-body" id="cardsBody"></section>
   </div>
 </dialog>
 
@@ -1424,6 +1448,1311 @@
 <script>window.SL = window.SL || {};
 
 (function (SL) {
+  var PDF_JS = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js';
+  var PDF_WORKER = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+  var MAMMOTH = 'https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js';
+  // The browser refuses a reader that is not byte for byte the one expected.
+  var CHECKS = {};
+  CHECKS[PDF_JS] = 'sha512-q+4liFwdPC/bNdhUpZx6aXDx/h77yEQtn4I1slHydcbZK34nLaR3cAeYSJshoxIOq3mjEf7xJE8YWIUHMn+oCQ==';
+  CHECKS[MAMMOTH] = 'sha512-sG5Q7boJL+ft/weuz6Mmi9XBD+bEzE9AI2FMP4YMFxp3FpTFUQSQQm5K5cSgJCyed6bWs3W8f8h0lp36lHXhQA==';
+  var PDF_PAGE_LIMIT = 40;
+  var SCAN_PAGE_LIMIT = 10;
+  var TRANSCRIBE = 'Transcribe all the text in these pictures exactly as written, in reading order. ' +
+    'If a picture has no text, describe the key information in it as study notes. Reply with only the text.';
+
+  var loading = {};
+  function loadScript(url) {
+    if (!loading[url]) {
+      loading[url] = new Promise(function (resolve, reject) {
+        var s = document.createElement('script');
+        s.src = url;
+        if (CHECKS[url]) { s.integrity = CHECKS[url]; s.crossOrigin = 'anonymous'; }
+        s.onload = resolve;
+        s.onerror = function () { delete loading[url]; reject(coded('library_failed', 'Could not load the file reader.')); };
+        document.head.appendChild(s);
+      });
+    }
+    return loading[url];
+  }
+
+  function coded(code, message) {
+    var e = new Error(message || code);
+    e.code = code;
+    return e;
+  }
+
+  SL.looksScanned = function (pageTexts) {
+    if (!pageTexts.length) return true;
+    var chars = pageTexts.reduce(function (t, p) { return t + p.trim().length; }, 0);
+    return chars / pageTexts.length < 5;
+  };
+
+  SL.readerNotice = function (kind) {
+    if (kind === 'doc') return 'Old .doc files cannot be read. Save it as .docx or PDF, or paste the text.';
+    if (kind === 'photo') return 'Photos cannot be read in this view. Paste the text, or use a PDF or .docx.';
+    if (kind === 'scan') return 'This PDF is a scan and pictures cannot be read in this view. Paste the text, or use a PDF with real text.';
+    return 'That file type is not supported. Use a PDF, a .docx, a photo or pasted text.';
+  };
+
+  async function transcribe(blobs, env) {
+    var images = env.limits && env.limits.images;
+    if (!env.sample || !images) throw coded('images_unavailable', SL.readerNotice('photo'));
+    var parts = [];
+    for (var i = 0; i < blobs.length; i += images.maxCount) {
+      var batch = blobs.slice(i, i + images.maxCount);
+      var res = await env.sample(TRANSCRIBE, { images: batch.length === 1 ? batch[0] : batch, modelTier: 'default', cache: false, signal: env.signal });
+      parts.push(res.text);
+    }
+    return parts.join('\n\n');
+  }
+
+  async function readPhoto(file, env) {
+    var images = env.limits && env.limits.images;
+    if (!env.sample || !images) throw coded('images_unavailable', SL.readerNotice('photo'));
+    if (file.size > images.maxInputBytes) throw coded('too_big', 'That picture is too large. Try a smaller one.');
+    return transcribe([file], env);
+  }
+
+  async function readPdf(file, env) {
+    await loadScript(PDF_JS);
+    window.pdfjsLib.GlobalWorkerOptions.workerSrc = PDF_WORKER;
+    var data = new Uint8Array(await file.arrayBuffer());
+    var pdf = await window.pdfjsLib.getDocument({ data: data, isEvalSupported: false }).promise;
+    var count = Math.min(pdf.numPages, PDF_PAGE_LIMIT);
+    var texts = [];
+    for (var i = 1; i <= count; i++) {
+      var page = await pdf.getPage(i);
+      var content = await page.getTextContent();
+      texts.push(content.items.map(function (it) { return it.str + (it.hasEOL ? '\n' : ' '); }).join(''));
+      if (env.onProgress) env.onProgress('Reading page ' + i + ' of ' + count);
+    }
+    if (!SL.looksScanned(texts)) return texts.join('\n\n');
+
+    if (!(env.limits && env.limits.images) || !env.sample) throw coded('scan_unsupported', SL.readerNotice('scan'));
+    var blobs = [];
+    for (var n = 1; n <= Math.min(pdf.numPages, SCAN_PAGE_LIMIT); n++) {
+      var pg = await pdf.getPage(n);
+      var viewport = pg.getViewport({ scale: 1.5 });
+      var canvas = document.createElement('canvas');
+      canvas.width = viewport.width;
+      canvas.height = viewport.height;
+      await pg.render({ canvasContext: canvas.getContext('2d'), viewport: viewport }).promise;
+      blobs.push(await new Promise(function (r) { canvas.toBlob(r, 'image/jpeg', 0.8); }));
+      if (env.onProgress) env.onProgress('Preparing page ' + n);
+    }
+    return transcribe(blobs, env);
+  }
+
+  async function readDocx(file) {
+    await loadScript(MAMMOTH);
+    var res = await window.mammoth.extractRawText({ arrayBuffer: await file.arrayBuffer() });
+    return res.value;
+  }
+
+  function withTimeout(promise, ms, env, controller) {
+    var set = env.setTimeout || (typeof setTimeout === 'function' ? setTimeout : null);
+    var clear = env.clearTimeout || (typeof clearTimeout === 'function' ? clearTimeout : function () {});
+    if (!set) return promise;
+    var timer;
+    var limit = new Promise(function (_, reject) {
+      timer = set(function () {
+        if (controller) controller.abort();
+        reject(coded('read_timeout', 'Reading took too long. Try a smaller file.'));
+      }, ms);
+    });
+    return Promise.race([promise, limit]).then(function (v) { clear(timer); return v; }, function (e) { clear(timer); throw e; });
+  }
+
+  SL.readFile = async function (file, env) {
+    var kind = SL.fileKind(file.name, file.type);
+    if (kind === 'doc' || kind === 'unknown') throw coded('unsupported', SL.readerNotice(kind));
+    var ms = env.timeoutMs || 90000;
+    var controller = env.newController ? env.newController() : typeof AbortController === 'function' ? new AbortController() : null;
+    var withSignal = Object.assign({}, env, { signal: controller && controller.signal });
+    var work = kind === 'photo' ? readPhoto(file, withSignal) : kind === 'pdf' ? readPdf(file, withSignal) : readDocx(file);
+    var text = await withTimeout(work, ms, env, controller);
+    text = String(text || '').trim();
+    if (!text) throw coded('no_text', 'No readable text was found in that file.');
+    return { name: file.name, kind: kind, text: text };
+  };
+})(window.SL);
+</script>
+<script>(function () {
+  'use strict';
+  var SL = window.SL;
+  var el = function () { return SL.el.apply(null, arguments); };
+  var $ = function (id) { return document.getElementById(id); };
+
+  var TABS = [['material', 'Material'], ['flashcards', 'Flashcards'], ['practice', 'Practice'], ['test', 'Test'], ['chat', 'Chat']];
+  var KIND_LABEL = { paste: 'TEXT', photo: 'PHOTO', pdf: 'PDF', docx: 'DOCX' };
+  var ctx = null;
+  var renderers = {};
+
+  function sourcesOf() { return ctx.material ? ctx.material.sources : []; }
+  function usedChars() { return sourcesOf().reduce(function (t, s) { return t + s.text.length; }, 0); }
+  function hasMaterial() { return sourcesOf().length > 0; }
+  function canImages() { return !!(ctx.env.limits && ctx.env.limits.images); }
+  function aiName() { return ctx.env.aiName || 'Claude'; }
+  // env.maker: cards and questions come from the notes by simple rules, with no AI.
+  var NOTES_HELP = 'Lines like “Mitochondria: makes energy” work best.';
+  var NOTHING_FOUND = 'I couldn’t find anything to turn into cards or questions. ' + NOTES_HELP;
+  var MAX_CARDS = 200;
+  function fmt(n) { return String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ','); }
+
+  // Another tab changed or deleted this: show what is really saved now.
+  async function reloadStale(mine) {
+    stopTimer();
+    mine.round = null; mine.practice = null; mine.testRun = null;
+    await loadStudyData(mine);
+  }
+
+  function savingFailed(mine, code) {
+    ctx.error = SL.saveErrorCopy(code);
+    ctx.notice = '';
+    if (code === 'stale' || code === 'gone') reloadStale(mine);
+    else render();
+  }
+
+  // Saves the material; if that fails, puts back what was there and lets the caller keep the text.
+  function saveMaterial(mine, previous, undo) {
+    var next = mine.material;
+    SL.saveOrKeep(previous, next, function (m) { return mine.env.stores.materials.save(mine.a.id, m); }).then(function (r) {
+      if (ctx !== mine || !r.code) return;
+      if (mine.material === next) mine.material = r.value;
+      if (undo) undo();
+      savingFailed(mine, r.code);
+    });
+  }
+
+  var MATERIAL_PRIVACY = 'What you add is saved with this app until you remove it, and is sent to Claude when you use a study tool.';
+
+  SL.openStudySpace = async function (assignment, env) {
+    var mine = {
+      a: assignment, env: env, tab: env.start || 'material', material: null, sets: null, chat: null,
+      pending: null, queue: [], fileErrors: [], reading: false,
+      error: '', notice: '', loaded: false, loadFailed: false, jobs: {}, controllers: []
+    };
+    ctx = mine;
+    $('studyTitle').textContent = assignment.title;
+    $('studySub').textContent = assignment.subject || '';
+    renderTabs();
+    render();
+    if (!$('studyDialog').open) $('studyDialog').showModal();
+    await loadStudyData(mine);
+  };
+
+  async function loadStudyData(mine) {
+    mine.loaded = false;
+    mine.loadFailed = false;
+    try {
+      var loaded = await Promise.all([
+        mine.env.stores.materials.load(mine.a.id), mine.env.stores.sets.load(mine.a.id),
+        // A page without the chat tab never reads chats, so a damaged one cannot block the other tools.
+        !mine.env.tabs || mine.env.tabs.indexOf('chat') !== -1 ? mine.env.stores.chats.load(mine.a.id) : null
+      ]);
+      if (ctx !== mine) return;
+      mine.material = loaded[0];
+      mine.sets = loaded[1] || {};
+      mine.chat = loaded[2] || { turns: [] };
+      // Someone who already has cards comes to study them.
+      if (mine.env.maker && !mine.env.start && (mine.sets.flashcards || []).length) mine.tab = 'flashcards';
+    } catch (e) {
+      if (ctx !== mine) return;
+      mine.loadFailed = true;
+    }
+    mine.loaded = true;
+    renderTabs();
+    render();
+  }
+
+  function newController() {
+    var c = new AbortController();
+    ctx.controllers.push(c);
+    return c;
+  }
+
+  function renderTabs() {
+    var nav = $('studyTabs');
+    nav.textContent = '';
+    var shown = TABS.filter(function (t) { return !ctx.env.tabs || ctx.env.tabs.indexOf(t[0]) !== -1; });
+    function choose(key) { ctx.tab = key; ctx.error = ''; ctx.notice = ''; ctx.fileErrors = []; renderTabs(); render(); }
+    shown.forEach(function (t, i) {
+      var on = ctx.tab === t[0];
+      var b = el('button', { type: 'button', role: 'tab', id: 'tab-' + t[0], 'aria-controls': 'studyBody', 'aria-selected': String(on), tabindex: on ? '0' : '-1', text: ctx.env.maker && t[0] === 'material' ? 'Notes' : t[1] });
+      b.addEventListener('click', function () { choose(t[0]); $('tab-' + t[0]).focus(); });
+      b.addEventListener('keydown', function (ev) {
+        var to = SL.nextTab(i, ev.key, shown.length);
+        if (to < 0) return;
+        ev.preventDefault();
+        choose(shown[to][0]);
+        $('tab-' + shown[to][0]).focus();
+      });
+      nav.appendChild(b);
+    });
+    $('studyBody').setAttribute('aria-labelledby', 'tab-' + ctx.tab);
+    // On a phone the tabs scroll sideways; keep the chosen one in view.
+    var chosenTab = $('tab-' + ctx.tab);
+    if (chosenTab && $('studyDialog').open) chosenTab.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  }
+
+  function emptyState(title, text, action) {
+    return el('div', { class: 'empty' }, [el('b', { text: title }), text, action ? el('div', { style: 'margin-top:16px' }, [action]) : null]);
+  }
+
+  function render() { SL.keepFocus($('studyBody'), draw); }
+
+  function draw() {
+    var body = $('studyBody');
+    body.textContent = '';
+    if (!ctx.loaded) {
+      body.appendChild(el('p', { class: 'empty', text: 'Loading…' }));
+      return;
+    }
+    if (ctx.loadFailed) {
+      var retry = el('button', { class: 'primary', type: 'button', text: 'Try again', onclick: function () { var mine = ctx; mine.loaded = false; render(); loadStudyData(mine); } });
+      body.appendChild(emptyState('Could not load your study material', 'Nothing was changed. Try again.', retry));
+      return;
+    }
+    if (ctx.tab === 'material') { renderers.material(body); return; }
+    var saved = ctx.env.maker && { flashcards: ctx.sets.flashcards, practice: ctx.sets.questions, test: ctx.sets.test && ctx.sets.test.questions }[ctx.tab];
+    if (!hasMaterial() && !(saved && saved.length)) {
+      var go = el('button', { class: 'primary', type: 'button', text: ctx.env.maker ? 'Add notes' : 'Add material', onclick: function () { ctx.tab = 'material'; renderTabs(); render(); } });
+      body.appendChild(emptyState(ctx.env.maker ? 'Add your notes first' : 'Add your material first', 'Then this tool can use it.', go));
+      return;
+    }
+    if (!ctx.env.sample && !ctx.env.maker) {
+      body.appendChild(emptyState(aiName() + ' is not available here', 'This tool needs ' + aiName() + ', which is not available in this view.'));
+      return;
+    }
+    (renderers[ctx.tab] || function (b) { b.appendChild(emptyState('Coming soon', '')); })(body);
+  }
+
+  function put(parent, node) { if (node) parent.appendChild(node); }
+
+  function errorLine() { return ctx.error ? el('p', { class: 'error', role: 'alert', text: ctx.error }) : null; }
+  function noticeLine() { return ctx.notice ? el('p', { class: 'note', role: 'status', text: ctx.notice }) : null; }
+  function fileErrorLines() { return ctx.fileErrors.map(function (m) { return el('p', { class: 'error', role: 'alert', text: m }); }); }
+
+  function readErrorCopy(e) {
+    var known = ['unsupported', 'no_text', 'images_unavailable', 'scan_unsupported', 'too_big', 'read_timeout', 'library_failed'];
+    if (e && known.indexOf(e.code) !== -1) return e.message;
+    return 'Could not read that file. Try another one.';
+  }
+
+  function addSource(source, undo) {
+    var mine = ctx;
+    var previous = ctx.material;
+    var r = SL.addMaterial(ctx.material, source);
+    if (!r.added) {
+      ctx.notice = '';
+      ctx.error = r.reason === 'duplicate' ? 'That is already added.'
+        : r.reason === 'full' ? 'There is no room left. Remove something first.'
+        : 'There is no text to add.';
+      return false;
+    }
+    ctx.material = r.material;
+    ctx.error = '';
+    ctx.notice = r.clipped ? 'Only part of it fit. Material is limited to ' + fmt(SL.MATERIAL_CAP) + ' characters.' : '';
+    saveMaterial(mine, previous, undo);
+    if (ctx.env.maker) cardsFromNotes(source.text);
+    return true;
+  }
+
+  // Adds cards for what is new in these notes. Cards already there are never replaced.
+  function cardsFromNotes(text) {
+    var before = ctx.sets.flashcards || [];
+    var all = SL.mergeCards(before, SL.makeCards(text)).slice(0, MAX_CARDS);
+    var added = all.length - before.length;
+    if (!added) { ctx.notice = [ctx.notice, before.length ? 'No new cards in that.' : NOTHING_FOUND].filter(Boolean).join(' '); return; }
+    ctx.sets.flashcards = all;
+    ctx.round = null;
+    ctx.made = (ctx.made || 0) + added;
+    saveSets(ctx);
+  }
+
+  // Once every waiting file has been checked, go to the new cards.
+  function showMade() {
+    if (!ctx.made || ctx.pending) return;
+    ctx.notice = [ctx.notice, 'Made ' + ctx.made + (ctx.made === 1 ? ' flashcard' : ' flashcards') + ' from your notes.'].filter(Boolean).join(' ');
+    ctx.made = 0;
+    ctx.tab = 'flashcards';
+    renderTabs();
+  }
+
+  function setStatus(msg) { var n = $('studyStatus'); if (n) n.textContent = msg; }
+
+  async function handleFiles(files) {
+    var mine = ctx;
+    if (ctx.reading || ctx.pending) return;
+    ctx.reading = true;
+    ctx.fileErrors = [];
+    ctx.error = '';
+    render();
+    var list = Array.prototype.slice.call(files);
+    for (var i = 0; i < list.length; i++) {
+      var file = list[i];
+      setStatus('Reading ' + file.name + '…');
+      try {
+        var r = await SL.readFile(file, {
+          sample: ctx.env.sample, limits: ctx.env.limits,
+          onProgress: function (msg) { if (ctx === mine) setStatus(msg); }
+        });
+        if (ctx !== mine) return;
+        ctx.queue.push({ name: r.name, kind: r.kind, text: r.text });
+      } catch (e) {
+        if (ctx !== mine) return;
+        ctx.fileErrors.push(file.name + ': ' + readErrorCopy(e));
+      }
+    }
+    ctx.reading = false;
+    ctx.pending = ctx.queue.shift() || null;
+    render();
+  }
+
+  renderers.material = function (body) {
+    if (ctx.reading) {
+      body.appendChild(el('p', { id: 'studyStatus', class: 'note', role: 'status', text: 'Reading…' }));
+      return;
+    }
+    if (ctx.pending) {
+      var box = el('textarea', { class: 'big', id: 'studyPending', 'aria-label': 'Text from ' + ctx.pending.name });
+      box.value = ctx.pending.text;
+      box.style.minHeight = '220px';
+      body.appendChild(el('p', { class: 'note', text: 'Check the text from ' + ctx.pending.name + '. Fix anything that looks wrong.' + (ctx.queue.length ? ' ' + ctx.queue.length + ' more file' + (ctx.queue.length === 1 ? '' : 's') + ' waiting.' : '') }));
+      body.appendChild(box);
+      fileErrorLines().forEach(function (n) { body.appendChild(n); });
+      put(body, errorLine());
+      body.appendChild(el('div', { class: 'row-actions' }, [
+        el('button', { class: 'primary', type: 'button', text: ctx.env.maker ? 'Add notes' : 'Add to material', onclick: function () {
+          var mine = ctx;
+          var sent = { name: ctx.pending.name, kind: ctx.pending.kind, text: box.value };
+          var keep = function () { if (mine.pending) mine.queue.unshift(mine.pending); mine.pending = sent; };
+          if (addSource(sent, keep)) { ctx.pending = ctx.queue.shift() || null; showMade(); }
+          render();
+        } }),
+        el('button', { class: 'ghost', type: 'button', text: 'Discard', onclick: function () { ctx.pending = ctx.queue.shift() || null; ctx.error = ''; render(); } })
+      ]));
+      return;
+    }
+
+    var accept = '.pdf,.docx' + (canImages() ? ',image/*' : '');
+    var fileInput = el('input', { type: 'file', accept: accept, multiple: '', hidden: '' });
+    var drop = el('button', { type: 'button', class: 'dropzone' }, [
+      el('b', { text: 'Drop a file or tap to choose' }),
+      el('small', { text: canImages() ? 'PDF, Word or a photo' : 'PDF or Word' })
+    ]);
+    drop.addEventListener('click', function () { fileInput.click(); });
+    fileInput.addEventListener('change', function () { if (fileInput.files.length) handleFiles(fileInput.files); fileInput.value = ''; });
+    ['dragenter', 'dragover'].forEach(function (t) { drop.addEventListener(t, function (e) { e.preventDefault(); drop.classList.add('over'); }); });
+    ['dragleave', 'drop'].forEach(function (t) { drop.addEventListener(t, function (e) { e.preventDefault(); drop.classList.remove('over'); }); });
+    drop.addEventListener('drop', function (e) { if (e.dataTransfer && e.dataTransfer.files.length) handleFiles(e.dataTransfer.files); });
+
+    var paste = el('textarea', { class: 'big', id: 'studyPaste', placeholder: 'Or paste your notes here', 'aria-label': 'Paste your notes' });
+    paste.value = ctx.pasteDraft || '';
+    paste.addEventListener('input', function () { ctx.pasteDraft = paste.value; });
+    var pasteCount = sourcesOf().filter(function (s) { return s.kind === 'paste'; }).length;
+    var addText = el('button', { class: 'primary', type: 'button', text: 'Add text', onclick: function () {
+      var name = pasteCount ? 'Pasted text ' + (pasteCount + 1) : 'Pasted text';
+      var mine = ctx;
+      var text = paste.value;
+      if (addSource({ name: name, kind: 'paste', text: text }, function () { mine.pasteDraft = text; })) { ctx.pasteDraft = ''; showMade(); }
+      render();
+    } });
+
+    var used = usedChars();
+    var list = sourcesOf().map(function (s, i) {
+      var x = el('button', { type: 'button', 'aria-label': 'Remove ' + s.name, text: '×' });
+      x.addEventListener('click', function () {
+        var mine = ctx;
+        var previous = ctx.material;
+        ctx.material = SL.removeSource(ctx.material, i);
+        ctx.error = ''; ctx.notice = '';
+        saveMaterial(mine, previous);
+        render();
+      });
+      return el('div', { class: 'src' }, [
+        el('span', { class: 'kind', text: KIND_LABEL[s.kind] || 'FILE' }),
+        el('span', { class: 'nm' }, [s.name, s.clipped ? el('span', { class: 'ch', text: ' (cut to fit)' }) : null]),
+        el('span', { class: 'ch mono', text: fmt(s.chars) }),
+        x
+      ]);
+    });
+
+    // Said before anything is added, not after.
+    body.appendChild(el('p', { class: 'note', text: ctx.env.privacy || MATERIAL_PRIVACY }));
+    if (ctx.env.maker) body.appendChild(el('p', { class: 'note', text: NOTES_HELP }));
+    body.appendChild(drop);
+    body.appendChild(fileInput);
+    body.appendChild(el('div', { class: 'paste' }, [paste, addText]));
+    fileErrorLines().forEach(function (n) { body.appendChild(n); });
+    put(body, errorLine());
+    put(body, noticeLine());
+    if (list.length) {
+      body.appendChild(el('div', { style: 'display:flex;flex-direction:column;gap:8px' }, list));
+      body.appendChild(el('div', {}, [
+        el('div', { class: 'meter', role: 'img', 'aria-label': fmt(used) + ' of ' + fmt(SL.MATERIAL_CAP) + ' characters used' }, [el('span', { style: 'width:' + Math.min(100, used / SL.MATERIAL_CAP * 100) + '%' })]),
+        el('p', { class: 'note', text: fmt(used) + ' of ' + fmt(SL.MATERIAL_CAP) + ' characters used' })
+      ]));
+    }
+  };
+
+
+  // ---------- shared helpers for the Claude tools ----------
+  var CLAUDE_OFF_CODES = ['not_granted', 'sampling_disabled', 'not_declared', 'capability_disabled', 'capability_removed'];
+
+  // Returns the message to show; turns Claude off for the whole session when it is not allowed here.
+  function handleClaudeError(e) {
+    var c = e && e.code;
+    if (CLAUDE_OFF_CODES.indexOf(c) !== -1) {
+      ctx.env.sample = null;
+      if (ctx.env.disableClaude) ctx.env.disableClaude();
+      return c === 'not_granted' ? aiName() + ' access was turned off.' : aiName() + ' is not available in this view.';
+    }
+    return SL.aiErrorCopy(c, aiName());
+  }
+
+  function limitOpts(signal) {
+    var l = ctx.env.limits;
+    return { signal: signal, maxPromptBytes: l && l.maxPromptBytes };
+  }
+
+  function saveSets(mine) {
+    ctx.sets.updatedAt = new Date().toISOString();
+    return ctx.env.stores.sets.save(ctx.a.id, ctx.sets).catch(function (e) {
+      if (ctx !== mine) return;
+      savingFailed(mine, e && e.code);
+    });
+  }
+
+  function countChooser(name, values, selected) {
+    var seg = el('div', { class: 'seg', role: 'radiogroup', 'aria-label': 'How many', style: 'grid-template-columns:repeat(' + values.length + ', 1fr)' });
+    values.forEach(function (v) {
+      var input = el('input', { type: 'radio', name: name, value: String(v) });
+      if (v === selected) input.checked = true;
+      seg.appendChild(el('label', {}, [input, el('span', { text: String(v) })]));
+    });
+    seg.value = function () { var c = seg.querySelector('input:checked'); return c ? +c.value : selected; };
+    return seg;
+  }
+
+  function stopRow(label, controller) {
+    return el('div', { class: 'empty' }, [
+      el('b', { text: label }),
+      el('div', { style: 'margin-top:16px' }, [el('button', { class: 'chip', type: 'button', text: 'Stop', onclick: function () { controller.abort(); } })])
+    ]);
+  }
+
+  function checkLine() {
+    return el('p', { class: 'note', text: ctx.env.maker ? 'Made from your notes by simple rules, not AI. Check anything that looks odd.' : 'Check your notes: ' + aiName() + ' can make mistakes.' });
+  }
+
+  function confirmButton(label, confirmLabel, action) {
+    var armed = false;
+    var b = el('button', { class: 'chip', type: 'button', text: label });
+    b.addEventListener('click', function () {
+      if (!armed) {
+        armed = true;
+        b.textContent = confirmLabel;
+        setTimeout(function () { armed = false; b.textContent = label; }, 3000);
+        return;
+      }
+      action();
+    });
+    return b;
+  }
+
+  function shuffle(list) {
+    var a = list.slice();
+    for (var i = a.length - 1; i > 0; i--) {
+      var j = Math.floor(Math.random() * (i + 1));
+      var t = a[i]; a[i] = a[j]; a[j] = t;
+    }
+    return a;
+  }
+
+  // ---------- Flashcards ----------
+  async function makeFlashcards(count) {
+    var mine = ctx;
+    if (ctx.jobs.flashcards) return;
+    if (ctx.env.maker) {
+      ctx.error = ''; ctx.notice = '';
+      cardsFromNotes(SL.materialText(ctx.material));
+      if (!ctx.made) { ctx.error = NOTHING_FOUND; ctx.notice = ''; }
+      ctx.made = 0;
+      render();
+      return;
+    }
+    var controller = newController();
+    ctx.jobs.flashcards = { controller: controller };
+    ctx.error = '';
+    render();
+    try {
+      var cards = await SL.generateFlashcards(ctx.env.sample, SL.materialText(ctx.material), count, limitOpts(controller.signal));
+      if (ctx !== mine) return;
+      ctx.sets.flashcards = cards;
+      ctx.round = null;
+      saveSets(mine);
+    } catch (e) {
+      if (ctx !== mine) return;
+      if (!e || e.code !== 'cancelled') ctx.error = handleClaudeError(e);
+    }
+    delete ctx.jobs.flashcards;
+    render();
+  }
+
+  function newRound(cards) {
+    var order = [];
+    cards.forEach(function (c, i) { if (!c.known) order.push(i); });
+    ctx.round = { order: order, pos: 0, flipped: false };
+  }
+
+  function editButton(label) {
+    return el('button', { class: 'chip', type: 'button', text: label, onclick: function () { ctx.env.editCards(ctx.a); } });
+  }
+
+  renderers.flashcards = function (body) {
+    var mine = ctx;
+    var cards = ctx.sets.flashcards || [];
+    if (ctx.jobs.flashcards) {
+      body.appendChild(stopRow('Making flashcards…', ctx.jobs.flashcards.controller));
+      return;
+    }
+    if (!cards.length && ctx.env.maker) {
+      body.appendChild(el('div', { class: 'empty' }, [el('b', { text: 'Flashcards' }), 'Made from your notes.']));
+      put(body, errorLine());
+      body.appendChild(el('button', { class: 'primary', type: 'button', text: 'Make flashcards', onclick: function () { makeFlashcards(); } }));
+      body.appendChild(el('div', { class: 'tools-row' }, [editButton('Write my own')]));
+      return;
+    }
+    if (!cards.length) {
+      var chooser = countChooser('fcount', [10, 15, 20], 15);
+      body.appendChild(el('div', { class: 'empty' }, [el('b', { text: 'Flashcards' }), 'Make a deck from your material.']));
+      body.appendChild(chooser);
+      put(body, errorLine());
+      body.appendChild(el('button', { class: 'primary', type: 'button', text: 'Make flashcards', onclick: function () { makeFlashcards(chooser.value()); } }));
+      return;
+    }
+    if (!ctx.round) newRound(cards);
+    var round = ctx.round;
+    var known = cards.filter(function (c) { return c.known; }).length;
+    var tools = el('div', { class: 'tools-row' }, [
+      el('button', { class: 'chip', type: 'button', text: 'Shuffle', onclick: function () {
+        round.order = round.order.slice(0, round.pos).concat(shuffle(round.order.slice(round.pos)));
+        round.flipped = false;
+        render();
+      } }),
+      ctx.env.maker ? editButton('Edit cards') : confirmButton('Make new ones', 'Tap again to replace', function () { makeFlashcards(cards.length); })
+    ]);
+    if (ctx.env.maker) put(body, noticeLine());
+
+    if (round.pos >= round.order.length) {
+      var left = cards.length - known;
+      body.appendChild(el('div', { class: 'empty' }, [
+        el('b', { text: left ? 'Round done' : 'All cards known' }),
+        known + ' of ' + cards.length + ' known'
+      ]));
+      body.appendChild(el('button', { class: 'primary', type: 'button', text: left ? 'Review ' + left + ' cards' : 'Start over', onclick: function () {
+        if (!left) { cards.forEach(function (c) { c.known = false; }); saveSets(mine); }
+        newRound(cards);
+        render();
+      } }));
+      put(body, errorLine());
+      body.appendChild(tools);
+      body.appendChild(checkLine());
+      return;
+    }
+
+    var idx = round.order[round.pos];
+    var card = cards[idx];
+    var motion = round.motion ? ' ' + round.motion : '';
+    round.motion = '';
+    var face = el('button', { class: 'fcard' + (round.flipped ? ' back' : '') + motion, type: 'button', 'data-key': 'fcard' }, [
+      el('small', { text: round.flipped ? 'Answer' : 'Question' }),
+      el('span', { text: round.flipped ? card.back : card.front })
+    ]);
+    face.addEventListener('click', function () { round.flipped = !round.flipped; round.motion = 'flip'; render(); });
+    function mark(isKnown, from) {
+      card.known = isKnown;
+      saveSets(mine);
+      round.pos++;
+      round.motion = 'deal';
+      if (isKnown) SL.burst(from, round.pos >= round.order.length ? 60 : 12);
+      round.flipped = false;
+      render();
+    }
+    body.appendChild(el('div', { class: 'deckline' }, [el('span', { text: 'Card ' + (round.pos + 1) + ' of ' + round.order.length }), el('span', { text: known + ' of ' + cards.length + ' known' })]));
+    body.appendChild(face);
+    body.appendChild(el('div', { class: 'mark-row' }, [
+      el('button', { class: 'again', type: 'button', text: 'Again', onclick: function (ev) { mark(false, ev.currentTarget); } }),
+      el('button', { class: 'got', type: 'button', text: 'Got it', onclick: function (ev) { mark(true, ev.currentTarget); } })
+    ]));
+    put(body, errorLine());
+    body.appendChild(tools);
+    body.appendChild(checkLine());
+  };
+
+
+  // ---------- questions: shared pieces ----------
+  var VERDICT_LABEL = { correct: 'Correct', partly: 'Partly right', incorrect: 'Not quite', skipped: 'Skipped', unmarked: 'Could not mark' };
+
+  function verdictChip(v) { return el('span', { class: 'verdict v-' + v, text: VERDICT_LABEL[v] || v }); }
+
+  function correctAnswerText(q) {
+    if (q.type === 'mc') return q.options[q.answer];
+    if (q.type === 'tf') return q.answer ? 'True' : 'False';
+    return q.answer;
+  }
+
+  // One answer area. mc and tf update their buttons in place; short answers never re-render while typing.
+  function answerInput(q, current, onPick, locked) {
+    if (q.type === 'short') {
+      var box = el('textarea', { class: 'big', 'aria-label': 'Your answer', placeholder: 'Type your answer', maxlength: '1500' });
+      box.value = typeof current === 'string' ? current : '';
+      box.disabled = !!locked;
+      box.addEventListener('input', function () { onPick(box.value); });
+      return box;
+    }
+    var labels = q.type === 'mc' ? q.options : ['True', 'False'];
+    var values = q.type === 'mc' ? [0, 1, 2, 3] : [true, false];
+    var wrap = el('div', { class: 'opts' + (q.type === 'tf' ? ' two' : ''), role: 'group', 'aria-label': 'Choices' });
+    var buttons = labels.map(function (label, i) {
+      var b = el('button', { class: 'opt', type: 'button', 'aria-pressed': String(current === values[i]), text: label });
+      b.disabled = !!locked;
+      b.addEventListener('click', function () {
+        buttons.forEach(function (o, j) { o.setAttribute('aria-pressed', String(j === i)); });
+        onPick(values[i]);
+      });
+      return b;
+    });
+    buttons.forEach(function (b) { wrap.appendChild(b); });
+    wrap.buttons = buttons;
+    wrap.values = values;
+    return wrap;
+  }
+
+  function feedbackBlock(q, result) {
+    var parts = [verdictChip(result.verdict)];
+    if (result.feedback) parts.push(el('span', { text: result.feedback }));
+    if (result.verdict !== 'correct') parts.push(el('span', { text: 'Correct answer: ' + correctAnswerText(q) }));
+    if (q.explanation) parts.push(el('span', { class: 'note', text: q.explanation }));
+    return el('div', { class: 'feedback' }, parts);
+  }
+
+  function selfMark(q, choose) {
+    return el('div', { class: 'feedback' }, [
+      el('span', { text: 'The answer is: ' + correctAnswerText(q) }),
+      el('span', { text: 'Was yours right?' }),
+      el('div', { class: 'mark-row' }, [
+        el('button', { class: 'again', type: 'button', text: 'I missed it', onclick: function () { choose('incorrect'); } }),
+        el('button', { class: 'got', type: 'button', text: 'I got it', onclick: function () { choose('correct'); } })
+      ])
+    ]);
+  }
+
+  async function makeQuestions(target, count) {
+    var mine = ctx;
+    var key = target === 'test' ? 'test' : 'practice';
+    if (ctx.jobs[key]) return;
+    if (ctx.env.maker) {
+      var made = SL.makeStudyQuestions(SL.materialText(ctx.material), count);
+      ctx.error = made.length ? '' : NOTHING_FOUND;
+      if (made.length) {
+        if (target === 'test') { stopTimer(); ctx.sets.test = { questions: made, lastResult: null }; ctx.testRun = null; }
+        else { ctx.sets.questions = made; ctx.practice = null; }
+        saveSets(mine);
+      }
+      render();
+      return;
+    }
+    var controller = newController();
+    ctx.jobs[key] = { controller: controller };
+    ctx.error = '';
+    render();
+    try {
+      var qs = await SL.generateQuestions(ctx.env.sample, SL.materialText(ctx.material), count, limitOpts(controller.signal));
+      if (ctx !== mine) return;
+      if (target === 'test') { stopTimer(); ctx.sets.test = { questions: qs, lastResult: null }; ctx.testRun = null; }
+      else { ctx.sets.questions = qs; ctx.practice = null; }
+      saveSets(mine);
+    } catch (e) {
+      if (ctx !== mine) return;
+      if (!e || e.code !== 'cancelled') ctx.error = handleClaudeError(e);
+    }
+    delete ctx.jobs[key];
+    render();
+  }
+
+  // ---------- Practice ----------
+  renderers.practice = function (body) {
+    var mine = ctx;
+    var qs = ctx.sets.questions || [];
+    if (ctx.jobs.practice) { body.appendChild(stopRow('Making questions…', ctx.jobs.practice.controller)); return; }
+    var replace = confirmButton('Make new ones', 'Tap again to replace', function () { makeQuestions('practice', qs.length); });
+    if (!qs.length) {
+      var chooser = countChooser('pcount', [5, 10, 15], 10);
+      body.appendChild(el('div', { class: 'empty' }, [el('b', { text: 'Practice' }), 'Questions one at a time, with feedback.']));
+      body.appendChild(chooser);
+      put(body, errorLine());
+      body.appendChild(el('button', { class: 'primary', type: 'button', text: 'Make questions', onclick: function () { makeQuestions('practice', chooser.value()); } }));
+      return;
+    }
+    if (!ctx.practice) {
+      body.appendChild(el('div', { class: 'empty' }, [el('b', { text: qs.length + ' questions ready' }), 'Answer one at a time and see how you did.']));
+      body.appendChild(el('button', { class: 'primary', type: 'button', text: 'Start practice', onclick: function () { ctx.practice = { pos: 0, results: [], value: undefined, marking: false, note: '' }; render(); } }));
+      put(body, errorLine());
+      body.appendChild(el('div', { class: 'tools-row' }, [replace]));
+      body.appendChild(checkLine());
+      return;
+    }
+    var p = ctx.practice;
+    if (p.pos >= qs.length) {
+      var score = SL.scoreResults(p.results.map(function (r) { return r.verdict; }));
+      body.appendChild(el('div', { class: 'score' }, [el('b', { text: score.points + ' of ' + score.total }), score.percent + '%' + (score.unmarked ? ' (' + score.unmarked + ' could not be marked)' : '')]));
+      body.appendChild(el('button', { class: 'primary', type: 'button', text: 'Practice again', onclick: function () { ctx.practice = { pos: 0, results: [], value: undefined, marking: false, note: '' }; render(); } }));
+      body.appendChild(el('div', { class: 'tools-row' }, [replace]));
+      body.appendChild(checkLine());
+      return;
+    }
+
+    var q = qs[p.pos];
+    var result = p.results[p.pos];
+    var card = el('div', { class: 'qcard' }, [el('span', { class: 'q', text: q.question })]);
+    body.appendChild(el('div', { class: 'deckline' }, [el('span', { text: 'Question ' + (p.pos + 1) + ' of ' + qs.length })]));
+    body.appendChild(card);
+
+    function next() { p.pos++; p.value = undefined; p.note = ''; render(); }
+
+    if (q.type === 'short') {
+      var input = answerInput(q, p.value, function (v) { p.value = v; }, !!result || p.marking);
+      card.appendChild(input);
+      if (!result) {
+        var submit = el('button', { class: 'primary', type: 'button', text: p.marking ? 'Marking…' : 'Check answer' });
+        submit.disabled = p.marking;
+        submit.addEventListener('click', async function () {
+          var text = (p.value || '').trim();
+          if (!text) { p.results[p.pos] = { verdict: 'skipped', feedback: '' }; render(); return; }
+          if (ctx.env.maker) {
+            p.results[p.pos] = { verdict: SL.sameAnswer(q.answer, text) ? 'correct' : 'self', feedback: '' };
+            if (p.results[p.pos].verdict === 'correct') SL.burst(submit, 20);
+            render();
+            return;
+          }
+          var controller = newController();
+          p.marking = true; p.note = ''; p.controller = controller; render();
+          try {
+            var out = await SL.markWritten(ctx.env.sample, SL.materialText(ctx.material), [{ index: p.pos, question: q.question, modelAnswer: q.answer, studentAnswer: text }], limitOpts(controller.signal));
+            if (ctx !== mine) return;
+            p.results[p.pos] = out[p.pos];
+          } catch (e) {
+            if (ctx !== mine) return;
+            if (!e || e.code !== 'cancelled') p.note = handleClaudeError(e);
+          }
+          p.marking = false;
+          p.controller = null;
+          render();
+        });
+        card.appendChild(submit);
+        if (p.marking) card.appendChild(el('button', { class: 'chip', type: 'button', text: 'Stop', onclick: function () { if (p.controller) p.controller.abort(); } }));
+        if (p.note) {
+          card.appendChild(el('p', { class: 'error', role: 'alert', text: p.note }));
+          card.appendChild(el('button', { class: 'chip', type: 'button', text: 'Skip marking', onclick: function () { p.results[p.pos] = { verdict: 'unmarked', feedback: '' }; p.note = ''; render(); } }));
+        }
+      }
+    } else {
+      var picker = answerInput(q, p.value, function (v) {
+        if (p.results[p.pos]) return;
+        p.value = v;
+        p.results[p.pos] = { verdict: SL.markObjective(q, v).verdict, feedback: '' };
+        if (p.results[p.pos].verdict === 'correct') SL.burst(picker, 20);
+        render();
+      }, !!result);
+      card.appendChild(picker);
+      if (result) {
+        picker.buttons.forEach(function (b, i) {
+          if (picker.values[i] === q.answer) b.classList.add('right');
+          else if (picker.values[i] === p.value) b.classList.add('wrong');
+        });
+      }
+    }
+    if (result && result.verdict === 'self') {
+      card.appendChild(selfMark(q, function (v) { p.results[p.pos] = { verdict: v, feedback: '' }; render(); }));
+    } else if (result) {
+      card.appendChild(feedbackBlock(q, result));
+      card.appendChild(el('button', { class: 'primary', type: 'button', text: p.pos + 1 >= qs.length ? 'See score' : 'Next', onclick: next }));
+    }
+    body.appendChild(checkLine());
+  };
+
+  // ---------- Test ----------
+  function stopTimer() { if (ctx && ctx.timerId) { clearInterval(ctx.timerId); ctx.timerId = null; } }
+
+  function startTest(minutes) {
+    var qs = ctx.sets.test.questions;
+    ctx.testRun = { phase: 'running', responses: new Array(qs.length), results: [], deadline: minutes ? Date.now() + minutes * 60000 : 0, note: '' };
+    render();
+  }
+
+  async function submitTest() {
+    var mine = ctx;
+    var run = ctx.testRun;
+    if (!run || run.phase !== 'running') return;
+    stopTimer();
+    var controller = newController();
+    run.controller = controller;
+    run.phase = 'marking';
+    render();
+    var qs = ctx.sets.test.questions;
+    var split = SL.splitForMarking(qs, run.responses);
+    var verdicts = {};
+    try {
+      if (ctx.env.maker) split.items.forEach(function (it) { verdicts[it.index] = { verdict: SL.sameAnswer(it.modelAnswer, it.studentAnswer) ? 'correct' : 'unmarked', feedback: '' }; });
+      else verdicts = await SL.markWritten(ctx.env.sample, SL.materialText(ctx.material), split.items, limitOpts(controller.signal));
+    } catch (e) {
+      if (ctx !== mine) return;
+      if (e && e.code === 'cancelled') {
+        run.phase = 'running';
+        run.controller = null;
+        if (run.deadline && run.deadline <= Date.now()) run.deadline = 0;
+        render();
+        return;
+      }
+      run.note = handleClaudeError(e) + ' Written answers could not be marked.';
+      split.items.forEach(function (it) { verdicts[it.index] = { verdict: 'unmarked', feedback: '' }; });
+    }
+    if (ctx !== mine) return;
+    run.results = qs.map(function (q, i) {
+      if (q.type === 'short') {
+        if (split.preset[i]) return { verdict: 'skipped', feedback: '' };
+        return verdicts[i] || { verdict: 'unmarked', feedback: '' };
+      }
+      return { verdict: SL.markObjective(q, run.responses[i]).verdict, feedback: '' };
+    });
+    var score = SL.scoreResults(run.results.map(function (r) { return r.verdict; }));
+    ctx.sets.test.lastResult = { points: score.points, total: score.total, percent: score.percent, unmarked: score.unmarked, at: new Date().toISOString() };
+    saveSets(mine);
+    run.phase = 'result';
+    run.controller = null;
+    render();
+    if (score.percent >= 80) SL.burst($('studyBody').querySelector('.score'), 70);
+  }
+
+  renderers.test = function (body) {
+    var mine = ctx;
+    var test = ctx.sets.test;
+    if (ctx.jobs.test) { body.appendChild(stopRow('Making your test…', ctx.jobs.test.controller)); return; }
+    var replace = confirmButton('Make new ones', 'Tap again to replace', function () { makeQuestions('test', ((ctx.sets.test || {}).questions || []).length || 10); });
+    if (!test || !test.questions.length) {
+      var chooser = countChooser('tcount', [10, 20], 10);
+      body.appendChild(el('div', { class: 'empty' }, [el('b', { text: 'Practice test' }), 'A full test, marked at the end.']));
+      body.appendChild(chooser);
+      put(body, errorLine());
+      body.appendChild(el('button', { class: 'primary', type: 'button', text: 'Make test', onclick: function () { makeQuestions('test', chooser.value()); } }));
+      return;
+    }
+    var qs = test.questions;
+    var run = ctx.testRun;
+    if (!run) {
+      var timerSeg = countChooser('tmin', [0, 10, 20, 30], 0);
+      Array.prototype.forEach.call(timerSeg.querySelectorAll('span'), function (sp) { sp.textContent = sp.textContent === '0' ? 'No timer' : sp.textContent + ' min'; });
+      body.appendChild(el('div', { class: 'empty' }, [el('b', { text: qs.length + ' questions' }), test.lastResult ? SL.lastScoreText(test.lastResult) : 'Pick a timer, or none.']));
+      body.appendChild(timerSeg);
+      body.appendChild(el('button', { class: 'primary', type: 'button', text: 'Start test', onclick: function () { startTest(timerSeg.value()); } }));
+      put(body, errorLine());
+      body.appendChild(el('div', { class: 'tools-row' }, [replace]));
+      body.appendChild(checkLine());
+      return;
+    }
+    if (run.phase === 'marking') {
+      body.appendChild(stopRow('Marking your test…', run.controller));
+      return;
+    }
+
+    if (run.phase === 'result') {
+      var score = SL.scoreResults(run.results.map(function (r) { return r.verdict; }));
+      var waiting = ctx.env.maker ? ' (' + score.unmarked + ' to check below)' : ' (' + score.unmarked + ' could not be marked)';
+      body.appendChild(el('div', { class: 'score' }, [el('b', { text: score.points + ' of ' + score.total }), score.percent + '%' + (score.unmarked ? waiting : '')]));
+      if (run.note) body.appendChild(el('p', { class: 'error', role: 'alert', text: run.note }));
+      put(body, errorLine());
+      qs.forEach(function (q, i) {
+        var card = el('div', { class: 'qcard' }, [el('span', { class: 'q', text: (i + 1) + '. ' + q.question })]);
+        var given = run.responses[i];
+        var yours = given === undefined || given === null || given === '' ? 'No answer' : q.type === 'mc' ? q.options[given] : q.type === 'tf' ? (given ? 'True' : 'False') : given;
+        card.appendChild(el('span', { class: 'note', text: 'Your answer: ' + yours }));
+        card.appendChild(ctx.env.maker && run.results[i].verdict === 'unmarked' ? selfMark(q, function (v) {
+          run.results[i] = { verdict: v, feedback: '' };
+          var now = SL.scoreResults(run.results.map(function (r) { return r.verdict; }));
+          ctx.sets.test.lastResult = { points: now.points, total: now.total, percent: now.percent, unmarked: now.unmarked, at: new Date().toISOString() };
+          saveSets(mine);
+          render();
+        }) : feedbackBlock(q, run.results[i]));
+        body.appendChild(card);
+      });
+      body.appendChild(el('button', { class: 'primary', type: 'button', text: 'Retake', onclick: function () { ctx.testRun = null; render(); } }));
+      body.appendChild(el('div', { class: 'tools-row' }, [replace]));
+      body.appendChild(checkLine());
+      return;
+    }
+
+    var timerEl = el('span', { class: 'timer', text: '' });
+    var head = el('div', { class: 'deckline' }, [el('span', { text: qs.length + ' questions' }), timerEl]);
+    body.appendChild(head);
+    qs.forEach(function (q, i) {
+      var card = el('div', { class: 'qcard' }, [el('span', { class: 'q', text: (i + 1) + '. ' + q.question })]);
+      card.appendChild(answerInput(q, run.responses[i], function (v) { run.responses[i] = v; }, false));
+      body.appendChild(card);
+    });
+    body.appendChild(el('button', { class: 'primary', type: 'button', text: 'Submit test', onclick: submitTest }));
+    if (run.deadline) {
+      stopTimer();
+      var intervalId = null;
+      var tick = function () {
+        if (ctx !== mine) { clearInterval(intervalId); return; }
+        var left = Math.max(0, Math.round((run.deadline - Date.now()) / 1000));
+        timerEl.textContent = Math.floor(left / 60) + ':' + String(left % 60).padStart(2, '0');
+        if (left <= 0) { submitTest(); }
+      };
+      tick();
+      intervalId = setInterval(tick, 1000);
+      ctx.timerId = intervalId;
+    }
+  };
+
+
+  // ---------- Chat ----------
+  var BEYOND = 'Beyond your notes:';
+
+  function bubbleEl(turn, live) {
+    var isAssistant = turn.role === 'assistant';
+    var beyond = isAssistant && turn.content.indexOf(BEYOND) === 0;
+    var node = el('div', { class: 'bubble ' + (isAssistant ? 'assistant' : 'user') });
+    if (beyond) node.appendChild(el('span', { class: 'tag', text: 'Beyond your notes' }));
+    if (beyond) node.appendChild(el('div', { text: turn.content.slice(BEYOND.length).trim() }));
+    else node.textContent = turn.content || (live ? 'Thinking…' : '');
+    if (live) node.id = 'chatLive';
+    return node;
+  }
+
+  function saveChat(mine) {
+    return ctx.env.stores.chats.save(ctx.a.id, ctx.chat).catch(function (e) {
+      if (ctx !== mine) return;
+      ctx.chatError = SL.saveErrorCopy(e && e.code);
+      if (e && (e.code === 'stale' || e.code === 'gone')) reloadStale(mine);
+      else render();
+    });
+  }
+
+  async function sendChat(message) {
+    var mine = ctx;
+    var controller = newController();
+    var job = ctx.chatJob = { message: message, controller: controller, partial: '' };
+    ctx.chatError = '';
+    ctx.chatDraft = '';
+    render();
+    try {
+      var r = await SL.askChat(ctx.env.sample, SL.materialText(ctx.material), ctx.chat.turns || [], message, {
+        signal: controller.signal,
+        maxPromptBytes: limitOpts().maxPromptBytes,
+        onText: function (u) {
+          if (ctx !== mine || ctx.chatJob !== job) return;
+          job.partial = u.text;
+          var live = $('chatLive');
+          if (live) live.textContent = u.text;
+        }
+      });
+      if (ctx !== mine || ctx.chatJob !== job) return; // the chat was cleared while waiting
+      ctx.chat.turns = r.history;
+      saveChat(mine);
+    } catch (e) {
+      if (ctx !== mine || ctx.chatJob !== job) return;
+      ctx.chatDraft = message;
+      if (!e || e.code !== 'cancelled') ctx.chatError = handleClaudeError(e);
+    }
+    ctx.chatJob = null;
+    render();
+    // The box was greyed out while waiting; put the cursor back in it.
+    var input = $('chatInput');
+    if (input && document.activeElement === $('studyBody')) input.focus({ preventScroll: true });
+  }
+
+  renderers.chat = function (body) {
+    var mine = ctx;
+    var turns = ctx.chat.turns || [];
+    var list = el('div', { class: 'chatlist', role: 'log', 'aria-live': 'polite' });
+    if (!turns.length && !ctx.chatJob) {
+      list.appendChild(el('div', { class: 'empty' }, [el('b', { text: 'Ask your teacher' }), 'Short answers from your notes. Ask anything.']));
+    }
+    turns.forEach(function (t) { list.appendChild(bubbleEl(t)); });
+    if (ctx.chatJob) {
+      list.appendChild(bubbleEl({ role: 'user', content: ctx.chatJob.message }));
+      list.appendChild(bubbleEl({ role: 'assistant', content: ctx.chatJob.partial }, true));
+    }
+    body.appendChild(list);
+    if (ctx.chatError) body.appendChild(el('p', { class: 'error', role: 'alert', text: ctx.chatError }));
+
+    var box = el('textarea', { id: 'chatInput', rows: '1', placeholder: 'Ask about your notes', 'aria-label': 'Your question', maxlength: '1500' });
+    box.value = ctx.chatDraft || '';
+    box.disabled = !!ctx.chatJob;
+    var send = el('button', { class: 'send', type: 'button', text: 'Send' });
+    send.disabled = !!ctx.chatJob;
+    function go() { var text = box.value.trim(); if (text && !ctx.chatJob) sendChat(text); }
+    send.addEventListener('click', go);
+    box.addEventListener('keydown', function (e) { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); go(); } });
+    box.addEventListener('input', function () { ctx.chatDraft = box.value; });
+    var bar = el('div', { class: 'chatbar' }, [box, ctx.chatJob ? el('button', { class: 'send', type: 'button', text: 'Stop', onclick: function () { ctx.chatJob.controller.abort(); } }) : send]);
+    body.appendChild(bar);
+    var tools = el('div', { class: 'tools-row' }, [
+      turns.length ? confirmButton('Clear chat', 'Tap again to clear', function () {
+        if (ctx.chatJob) { ctx.chatJob.controller.abort(); ctx.chatJob = null; }
+        ctx.chat.turns = [];
+        saveChat(mine);
+        render();
+      }) : null
+    ]);
+    if (turns.length) body.appendChild(tools);
+    body.scrollTop = body.scrollHeight;
+  };
+
+  document.addEventListener('DOMContentLoaded', function () {
+    $('studyClose').addEventListener('click', function () { $('studyDialog').close(); });
+    $('studyDialog').addEventListener('close', function () {
+      stopTimer();
+      if (ctx) ctx.controllers.forEach(function (c) { c.abort(); });
+      ctx = null;
+    });
+  });
+
+  SL.studyRenderers = renderers;
+  SL.studyContext = function () { return ctx; };
+  SL.studyRender = function () { if (ctx) render(); };
+})();
+</script>
+<script>window.SL = window.SL || {};
+
+// Makes flashcards and questions out of a student's own notes, in the browser, with no AI.
+// It only finds things the notes say plainly: "word: meaning", "X is Y", lists, questions and years.
+(function (SL) {
+  var MAX_CARDS = 30;
+  var BLANK = '____';
+  var BULLET = /^\s*(?:[-*•‣◦▪●]|\d{1,2}[.)]|[a-z]\))\s+/i;
+  // A sentence starting with one of these does not say what it is about.
+  var VAGUE = /^(it|its|this|that|these|those|they|their|he|she|his|her|we|you|i|there|here|which|who|what|when|where|why|how|one|some|many|most|all|each|also|however|if|because|so|but|and|then|another|such)\b/i;
+  var LABELS = /^(note|notes|example|examples|e\.g|ex|source|tip|remember|page|unit|chapter|lesson|name|date|due|http|https|q|a)$/i;
+
+  function clean(s) { return s.replace(/\s+/g, ' ').trim(); }
+  function stripEnd(s) { return clean(s).replace(/[.;,]+$/, ''); }
+  function words(s) { return s.split(' ').length; }
+
+  function lines(text) {
+    var out = [];
+    String(text || '').split(/\r?\n/).forEach(function (raw) {
+      var line = raw.trim();
+      if (!line || /^\[Source: .*\]$/.test(line)) { out.push(''); return; }
+      var last = out[out.length - 1];
+      // A PDF often breaks a sentence over two lines: join it back.
+      if (last && !/[.!?:]$/.test(last) && /^[a-z]/.test(line) && !BULLET.test(line)) out[out.length - 1] = last + ' ' + line;
+      else out.push(line);
+    });
+    return out;
+  }
+
+  function pairOf(line) {
+    var m = /^([^:=]{1,60}?)\s*(?::\s+|\s=\s|\s[-–—]\s)\s*(.+)$/.exec(line);
+    if (!m) return null;
+    var term = clean(m[1]);
+    var meaning = stripEnd(m[2]);
+    if (!/[a-z0-9]/i.test(term) || LABELS.test(term) || words(term) > 8 || VAGUE.test(term) || !meaning) return null;
+    return { type: 'term', term: term, meaning: meaning, front: term };
+  }
+
+  function definitionOf(sentence) {
+    var m = /^(.{2,50}?)\s+(is|are|means|refers to|was|were)\s+(.{6,})$/.exec(stripEnd(sentence));
+    if (!m) return null;
+    var term = clean(m[1]);
+    var verb = m[2];
+    var meaning = stripEnd(m[3]);
+    if (VAGUE.test(term) || /[,;:]/.test(term) || words(term) > 5) return null;
+    if (/^(not|also|very|so|too)\b/i.test(meaning)) return null;
+    if (/^(was|were)$/.test(verb) && !/^(a|an|the)\s/i.test(meaning)) return null;
+    var article = /^(a|an|the)\s+/i.exec(term);
+    var bare = article ? term.slice(article[0].length) : term;
+    var said = article ? article[1].toLowerCase() + ' ' + bare : bare;
+    var front = verb === 'means' || verb === 'refers to' ? 'What does "' + bare + '" mean?' : 'What ' + verb + ' ' + said + '?';
+    return { type: 'term', term: bare, meaning: meaning, front: front };
+  }
+
+  function sentencesOf(line) {
+    return line.replace(/\b(e\.g|i\.e|etc|vs|Dr|Mr|Mrs|Ms|St)\./g, '$1\u0001')
+      .replace(/([.!?])\s+/g, '$1\n').split('\n')
+      .map(function (s) { return s.replace(/\u0001/g, '.').trim(); })
+      .filter(Boolean);
+  }
+
+  function blankOf(sentence, terms) {
+    if (sentence.length < 20 || sentence.length > 220 || /\?$/.test(sentence)) return null;
+    var year = /\b(1[0-9]{3}|20[0-9]{2})\b/.exec(sentence);
+    var answer = year ? year[1] : '';
+    if (!answer) {
+      var found = terms.filter(function (t) {
+        return t.length > 3 && sentence.toLowerCase().indexOf(t.toLowerCase()) !== -1;
+      })[0];
+      if (found) answer = sentence.substr(sentence.toLowerCase().indexOf(found.toLowerCase()), found.length);
+    }
+    if (!answer) return null;
+    var text = sentence.replace(answer, BLANK);
+    return { type: 'blank', term: answer, meaning: text, front: text };
+  }
+
+  SL.findFacts = function (text) {
+    var all = lines(text);
+    var facts = [];
+    var prose = [];
+    for (var i = 0; i < all.length; i++) {
+      var line = all[i];
+      if (!line || /https?:\/\//.test(line)) continue;
+      var body = line.replace(BULLET, '');
+
+      // "Q: ..." then "A: ...", or a question with its answer on the next line.
+      var asked = /^q\s*[:.)]\s*(.+)$/i.exec(body);
+      var question = asked ? clean(asked[1]) : /\?$/.test(body) ? clean(body) : '';
+      var next = (all[i + 1] || '').replace(BULLET, '');
+      if (question && next && !/\?$/.test(next)) {
+        var answer = stripEnd(next.replace(/^a\s*[:.)]\s*/i, ''));
+        if (answer) { facts.push({ type: 'qa', term: answer, meaning: question, front: question }); i++; continue; }
+      }
+
+      // A heading ending in ":" with plain list items under it.
+      if (/:$/.test(line)) {
+        var items = [];
+        var j = i + 1;
+        while (j < all.length && BULLET.test(all[j]) && !pairOf(all[j].replace(BULLET, ''))) items.push(stripEnd(all[j++].replace(BULLET, '')));
+        if (items.length >= 2) {
+          var title = clean(body.replace(/:$/, ''));
+          facts.push({ type: 'list', term: items.join('\n'), meaning: title, front: title });
+          i = j - 1;
+          continue;
+        }
+      }
+
+      var pair = pairOf(body);
+      if (pair) { facts.push(pair); continue; }
+
+      sentencesOf(body).forEach(function (sentence) {
+        var definition = definitionOf(sentence);
+        if (definition && !/\b(1[0-9]{3}|20[0-9]{2})\b/.test(definition.term)) facts.push(definition);
+        else prose.push(sentence);
+      });
+    }
+
+    var terms = facts.filter(function (f) { return f.type === 'term'; }).map(function (f) { return f.term; });
+    prose.forEach(function (sentence) {
+      var blank = blankOf(sentence, terms);
+      if (blank) facts.push(blank);
+    });
+
+    var seen = Object.create(null);
+    return facts.filter(function (f) {
+      var key = f.front.toLowerCase();
+      if (seen[key] || f.front.length > 300 || f.term.length > 600) return false;
+      seen[key] = true;
+      return true;
+    });
+  };
+
+  function backOf(f) { return f.type === 'term' ? f.meaning : f.term; }
+
+  SL.makeCards = function (text, max) {
+    return SL.findFacts(text).slice(0, max || MAX_CARDS).map(function (f) {
+      return { front: f.front, back: backOf(f), known: false };
+    });
+  };
+
+  SL.mergeCards = function (existing, fresh) {
+    var have = Object.create(null);
+    existing.forEach(function (c) { have[c.front.toLowerCase()] = true; });
+    return existing.concat(fresh.filter(function (c) { return !have[c.front.toLowerCase()]; }));
+  };
+
+  function shuffle(list, random) {
+    var out = list.slice();
+    for (var i = out.length - 1; i > 0; i--) {
+      var j = Math.floor(random() * (i + 1));
+      var t = out[i]; out[i] = out[j]; out[j] = t;
+    }
+    return out;
+  }
+
+  function distinct(values) {
+    var seen = Object.create(null);
+    return values.filter(function (v) {
+      var key = v.toLowerCase();
+      if (seen[key]) return false;
+      seen[key] = true;
+      return true;
+    });
+  }
+
+  function choice(fact, facts, random) {
+    if (fact.type !== 'term' || fact.term.length > 200) return null;
+    var others = distinct(facts.filter(function (f) {
+      return f.type === 'term' && f.term.length <= 200 && f.term.toLowerCase() !== fact.term.toLowerCase() && f.meaning.toLowerCase() !== fact.meaning.toLowerCase();
+    }).map(function (f) { return f.term; }));
+    if (others.length < 3) return null;
+    var options = shuffle([fact.term].concat(shuffle(others, random).slice(0, 3)), random);
+    return { type: 'mc', question: 'Which one matches this: "' + SL.cut(fact.meaning, 340) + '"?', options: options, answer: options.indexOf(fact.term), explanation: '' };
+  }
+
+  function trueFalse(fact, facts, random) {
+    if (fact.type !== 'term') return null;
+    var others = facts.filter(function (f) { return f.type === 'term' && f.meaning.toLowerCase() !== fact.meaning.toLowerCase(); });
+    if (!others.length) return null;
+    var right = random() < 0.5;
+    var shown = right ? fact.meaning : others[Math.floor(random() * others.length)].meaning;
+    var question = 'True or false? ' + fact.term + ': ' + shown;
+    if (question.length > 400) return null;
+    return { type: 'tf', question: question, answer: right, explanation: right ? '' : fact.term + ': ' + SL.cut(fact.meaning, 300) };
+  }
+
+  function written(fact) {
+    var question = fact.type === 'blank' ? 'Fill in the blank: ' + fact.meaning
+      : fact.type === 'list' ? 'Name all of these: ' + fact.meaning
+      : fact.type === 'qa' ? fact.meaning
+      : 'What is the word for this: "' + SL.cut(fact.meaning, 340) + '"?';
+    return { type: 'short', question: SL.cut(question, 400), answer: SL.cut(fact.term, 600), explanation: '' };
+  }
+
+  // A mix of multiple choice, true or false and written questions, one per fact.
+  SL.makeStudyQuestions = function (text, count, random) {
+    var rand = random || Math.random;
+    var facts = SL.findFacts(text);
+    var makers = [choice, trueFalse, written];
+    var turn = 0;
+    return shuffle(facts, rand).slice(0, count).map(function (fact) {
+      for (var k = 0; k < makers.length; k++) {
+        var q = makers[(turn + k) % makers.length](fact, facts, rand);
+        if (q) { turn++; return q; }
+      }
+      return written(fact);
+    });
+  };
+
+  function plain(s) {
+    return String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+      .replace(/[^a-z0-9\s]/g, ' ').replace(/\s+/g, ' ').trim()
+      .replace(/^(the|a|an) /, '');
+  }
+
+  // Forgives capitals, punctuation, a leading "the" and a plural ending. Anything else the student judges.
+  SL.sameAnswer = function (model, given) {
+    var a = plain(model);
+    var b = plain(given);
+    if (!a || !b) return false;
+    return a === b || a + 's' === b || b + 's' === a || a + 'es' === b || b + 'es' === a;
+  };
+})(window.SL);
+</script>
+<script>window.SL = window.SL || {};
+
+(function (SL) {
   var CONTROLS = 'button, input, textarea, select, summary, [tabindex]';
 
   function keyOf(node) {
@@ -1565,13 +2894,6 @@
 
   SL.removeCard = function (doc, index) {
     return withCards(doc, cardsOf(doc).filter(function (c, i) { return i !== index; }));
-  };
-
-  // Positions to ask this round.
-  SL.roundOrder = function (cards) {
-    var all = cards.map(function (c, i) { return i; });
-    var unknown = all.filter(function (i) { return !cards[i].known; });
-    return unknown.length ? unknown : all;
   };
 })(window.SL);
 </script>
@@ -2411,6 +3733,8 @@
       body.textContent = '';
       foot.textContent = '';
       noteLines(preview).forEach(function (line) { body.appendChild(line); });
+      var used = preview.basis.settings;
+      body.appendChild(el('p', { class: 'hint', text: 'School ends ' + fmtClock(used.schoolEnd) + '. Tap × to drop a block, or change your times below.' }));
       if (error) body.appendChild(el('div', { class: 'notice', text: error }));
       if (!preview.blocks.length) {
         body.appendChild(el('div', { class: 'status', text: preview.unplaced.length || preview.later.length || preview.overdue.length ? 'No free time found this week.' : 'Nothing left to plan this week.' }));
@@ -2532,6 +3856,29 @@
       });
     }
 
+    var SCHOOL_ENDS = ['14:30', '15:00', '15:15', '15:30', '16:00'];
+
+    // The first time, one question. Everything else has a usual value that can be changed later.
+    function openAsk() {
+      var box = $('ask-times');
+      box.textContent = '';
+      SCHOOL_ENDS.forEach(function (time) {
+        box.appendChild(el('button', { class: 'chip', type: 'button', text: fmtClock(time), onclick: function () { startWith(time); } }));
+      });
+      $('ask-other').value = '';
+      show('ask-error', '');
+      $('askDialog').showModal();
+    }
+
+    function startWith(time) {
+      var next = settings();
+      next.schoolEnd = time;
+      env.store.settings.update(function () { return next; }).then(function () {
+        $('askDialog').close();
+        openPreview();
+      }).catch(function (e) { show('ask-error', copy(e && e.code)); });
+    }
+
     function updateHint() {
       var end = $('w-end').value;
       var travel = Number($('w-travel').value);
@@ -2594,6 +3941,12 @@
 
     function wire() {
       $('weekClose').addEventListener('click', function () { $('weekDialog').close(); });
+      $('askClose').addEventListener('click', function () { $('askDialog').close(); });
+      $('askForm').addEventListener('submit', function (ev) {
+        ev.preventDefault();
+        if ($('ask-other').value) startWith($('ask-other').value);
+        else show('ask-error', 'Tap a time, or type one.');
+      });
       $('planClose').addEventListener('click', function () { $('planDialog').close(); });
       $('act-add').addEventListener('click', addActivity);
       $('off-add').addEventListener('click', addDaysOff);
@@ -2625,7 +3978,7 @@
         try { saved = env.store.settings.read(); }
         catch (e) { status('Plan my week', copy(e && e.code)); return; }
         if (saved) openPreview();
-        else openWeek();
+        else openAsk();
       });
       return button;
     }
@@ -2652,26 +4005,12 @@
       return SL.saveErrorCopy(code);
     }
 
-    function newRound() { ctx.round = { order: SL.roundOrder(cards()), pos: 0, flipped: false }; }
-
-    function shuffle(list) {
-      var out = list.slice();
-      for (var i = out.length - 1; i > 0; i--) {
-        var j = Math.floor(Math.random() * (i + 1));
-        var t = out[i]; out[i] = out[j]; out[j] = t;
-      }
-      return out;
-    }
-
     function load() {
       var mine = ctx;
       return env.store.sets.load(mine.id).then(function (doc) {
         if (ctx !== mine) return;
         mine.doc = doc;
         mine.loaded = true;
-        if (!cards().length) mine.tab = 'mine';
-        newRound();
-        renderTabs();
         render();
       }).catch(function (e) {
         if (ctx !== mine) return;
@@ -2688,7 +4027,6 @@
         if (ctx !== mine) return;
         mine.doc = next;
         if (done) done();
-        renderTabs();
         render();
       }).catch(function (e) {
         if (ctx !== mine) return;
@@ -2698,36 +4036,6 @@
       });
     }
 
-    function choose(tab) {
-      ctx.tab = tab;
-      ctx.error = '';
-      if (tab === 'study') newRound();
-      renderTabs();
-      render();
-    }
-
-    function renderTabs() {
-      var nav = $('cardsTabs');
-      var tabs = [['study', 'Study'], ['mine', 'My cards (' + cards().length + ')']];
-      SL.keepFocus(nav, function () {
-        nav.textContent = '';
-        tabs.forEach(function (t, i) {
-          var on = ctx.tab === t[0];
-          var b = el('button', { type: 'button', role: 'tab', id: 'cards-' + t[0], 'aria-controls': 'cardsBody', 'aria-selected': String(on), tabindex: on ? '0' : '-1', text: t[1] });
-          b.addEventListener('click', function () { choose(t[0]); $('cards-' + t[0]).focus(); });
-          b.addEventListener('keydown', function (ev) {
-            var to = SL.nextTab(i, ev.key, tabs.length);
-            if (to < 0) return;
-            ev.preventDefault();
-            choose(tabs[to][0]);
-            $('cards-' + tabs[to][0]).focus();
-          });
-          nav.appendChild(b);
-        });
-      });
-      $('cardsBody').setAttribute('aria-labelledby', 'cards-' + ctx.tab);
-    }
-
     function render() { SL.keepFocus($('cardsBody'), draw); }
 
     function draw() {
@@ -2735,68 +4043,11 @@
       body.textContent = '';
       if (ctx.loadError) { body.appendChild(el('p', { class: 'error', role: 'alert', text: ctx.loadError })); return; }
       if (!ctx.loaded) { body.appendChild(el('p', { class: 'empty', text: 'Loading…' })); return; }
-      if (ctx.tab === 'study') drawStudy(body);
-      else drawMine(body);
+      drawMine(body);
     }
 
     function errorLine() { return ctx.error ? el('p', { class: 'error', role: 'alert', text: ctx.error }) : null; }
     function put(parent, node) { if (node) parent.appendChild(node); }
-
-    function drawStudy(body) {
-      var all = cards();
-      if (!all.length) {
-        body.appendChild(el('div', { class: 'empty' }, [el('b', { text: 'No cards yet' }), 'Write your first one in My cards.']));
-        body.appendChild(el('button', { class: 'primary', type: 'button', text: 'Write a card', onclick: function () { choose('mine'); $('card-front').focus(); } }));
-        return;
-      }
-      var round = ctx.round;
-      var known = all.filter(function (c) { return c.known; }).length;
-
-      if (round.pos >= round.order.length) {
-        var left = all.length - known;
-        body.appendChild(el('div', { class: 'empty' }, [el('b', { text: left ? 'Round done' : 'All cards known' }), known + ' of ' + all.length + ' known']));
-        body.appendChild(el('button', { class: 'primary', type: 'button', 'data-key': 'again-round', text: left ? 'Review ' + left + (left === 1 ? ' card' : ' cards') : 'Start over', onclick: function () {
-          if (left) { newRound(); render(); return; }
-          var reset = Object.assign({}, ctx.doc, { flashcards: all.map(function (c) { return { front: c.front, back: c.back, known: false }; }) });
-          save(reset, newRound);
-        } }));
-        put(body, errorLine());
-        return;
-      }
-
-      var index = round.order[round.pos];
-      var card = all[index];
-      var motion = round.motion ? ' ' + round.motion : '';
-      round.motion = '';
-      var face = el('button', { class: 'fcard' + (round.flipped ? ' back' : '') + motion, type: 'button', 'data-key': 'fcard' }, [
-        el('small', { text: round.flipped ? 'Answer' : 'Question' }),
-        el('span', { class: 'said', text: round.flipped ? card.back : card.front }),
-        el('small', { text: round.flipped ? 'Tap to see the question' : 'Tap to flip' })
-      ]);
-      face.addEventListener('click', function () { round.flipped = !round.flipped; round.motion = 'flip'; render(); });
-
-      function mark(isKnown, from) {
-        var next = Object.assign({}, ctx.doc, { flashcards: all.map(function (c, i) { return i === index ? { front: c.front, back: c.back, known: isKnown } : c; }) });
-        var last = round.pos + 1 >= round.order.length;
-        if (isKnown) SL.burst(from, last ? 60 : 12);
-        save(next, function () { round.pos++; round.flipped = false; round.motion = 'deal'; });
-      }
-
-      body.appendChild(el('div', { class: 'deckline' }, [el('span', { text: 'Card ' + (round.pos + 1) + ' of ' + round.order.length }), el('span', { text: known + ' of ' + all.length + ' known' })]));
-      body.appendChild(face);
-      body.appendChild(el('div', { class: 'mark-row' }, [
-        el('button', { class: 'again', type: 'button', text: 'Again', onclick: function (ev) { mark(false, ev.currentTarget); } }),
-        el('button', { class: 'got', type: 'button', text: 'Got it', onclick: function (ev) { mark(true, ev.currentTarget); } })
-      ]));
-      put(body, errorLine());
-      body.appendChild(el('div', { class: 'tools-row' }, [
-        el('button', { class: 'chip', type: 'button', text: 'Shuffle', onclick: function () {
-          round.order = round.order.slice(0, round.pos).concat(shuffle(round.order.slice(round.pos)));
-          round.flipped = false;
-          render();
-        } })
-      ]));
-    }
 
     function box(id, label, key, max, example) {
       var input = el('textarea', { class: 'big', id: id, maxlength: String(max), placeholder: example });
@@ -2846,7 +4097,7 @@
             return;
           }
           drafts[ctx.id] = { front: '', back: '', editing: -1 };
-          save(SL.removeCard(ctx.doc, i), newRound);
+          save(SL.removeCard(ctx.doc, i));
         });
         body.appendChild(el('div', { class: 'card-item' }, [
           el('div', { class: 'what' }, [el('b', { text: c.front }), el('span', { text: c.back })]),
@@ -2863,12 +4114,10 @@
       });
     }
 
-    function open(assignment) {
-      ctx = { id: assignment.id, tab: 'study', doc: null, loaded: false, loadError: '', error: '', round: null };
+    function open(assignment, onDone) {
+      ctx = { id: assignment.id, doc: null, loaded: false, loadError: '', error: '', onDone: onDone };
       $('cardsTitle').textContent = assignment.title;
-      $('cardsSub').textContent = 'Flashcards';
-      newRound();
-      renderTabs();
+      $('cardsSub').textContent = 'Your flashcards';
       render();
       if (!$('cardsDialog').open) $('cardsDialog').showModal();
       load();
@@ -2876,6 +4125,11 @@
 
     function wire() {
       $('cardsClose').addEventListener('click', function () { $('cardsDialog').close(); });
+      $('cardsDialog').addEventListener('close', function () {
+        var done = ctx && ctx.onDone;
+        ctx = null;
+        if (done) done();
+      });
     }
 
     return { open: open, wire: wire };
@@ -2889,7 +4143,8 @@
 
   var ICON_CHECK = '<svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
   var LOCAL_NOTE = 'Saved in this browser only. Clearing your browser data deletes it.';
-  var SOON = 'Practice questions, practice tests and chat: coming soon.';
+  var SOON = 'Chat: coming soon.';
+  var NOTES_PRIVACY = 'Your notes stay in this browser. They are not uploaded or sent to any AI.';
   var IMPORTANCE = { low: 'Low', medium: 'Medium', high: 'High' };
 
   var state = { assignments: [], loaded: false, loadError: false, expandedId: null, showAllDone: false, error: '', editing: null };
@@ -2917,6 +4172,18 @@
   SL.el = el;
 
   var cardsUI = SL.makeCardsUI({ store: store });
+
+  function study(a, start) {
+    SL.openStudySpace(a, {
+      maker: true, start: start, privacy: NOTES_PRIVACY,
+      stores: { materials: store.materials, sets: store.sets },
+      tabs: ['material', 'flashcards', 'practice', 'test'],
+      editCards: function (assignment) {
+        document.getElementById('studyDialog').close();
+        cardsUI.open(assignment, function () { study(assignment, 'flashcards'); });
+      }
+    });
+  }
 
   var planUI = SL.makePlanUI({
     store: store,
@@ -2975,10 +4242,10 @@
     });
 
     if (open) {
-      var cardsBtn = el('button', { class: 'chip', type: 'button', 'data-key': 'cards:' + a.id, 'aria-label': 'Flashcards for ' + a.title, text: 'Flashcards', onclick: function () { cardsUI.open(a); } });
+      var studyBtn = el('button', { class: 'chip strong', type: 'button', 'data-key': 'study:' + a.id, 'aria-label': 'Study ' + a.title, text: 'Study', onclick: function () { study(a); } });
       var edit = el('button', { class: 'chip', type: 'button', 'data-key': 'edit:' + a.id, 'aria-label': 'Edit ' + a.title, text: 'Edit', onclick: function () { openSheet(a); } });
       var del = el('button', { class: 'chip danger', type: 'button', 'data-key': 'del:' + a.id, 'aria-label': 'Delete ' + a.title, text: 'Delete', onclick: function () { removeAssignment(a); } });
-      li.appendChild(el('div', { class: 'more' }, [el('div', { class: 'chips' }, [cardsBtn, edit, del]), el('p', { class: 'soon', text: SOON })]));
+      li.appendChild(el('div', { class: 'more' }, [el('div', { class: 'chips' }, [studyBtn, edit, del]), el('p', { class: 'soon', text: SOON })]));
     }
     return li;
   }
