@@ -328,7 +328,7 @@
   .toast span{ overflow-wrap:anywhere; min-width:0; }
   .toast .chip{ flex:0 0 auto; background:var(--surface); color:var(--ink); }
 
-  @media (max-width:430px){ #studyTabs{ gap:4px; } #studyTabs button{ padding-left:8px; padding-right:8px; flex:1 0 auto; } }
+  @media (max-width:430px){ #studyTabs{ gap:4px; } #studyTabs button{ padding-left:4px; padding-right:4px; flex:1 0 auto; font-size:13px; } }
   .fcard span, .feedback span{ white-space:pre-line; }
   .chip.strong{ background:var(--accent); border-color:var(--accent); color:var(--bg); }
   .card-form{ display:flex; flex-direction:column; gap:12px; }
@@ -449,7 +449,7 @@
     </div>
     <div class="group" id="s-privacy">
       <h4>Privacy</h4>
-      <p class="hint">Your homework, notes, flashcards, questions, subjects, school times and study plan stay in this browser. They are not sent to a server or to any AI, and there is no account.</p>
+      <p class="hint">Your homework, notes, flashcards, questions, chats, subjects, school times and study plan stay in this browser. They are not sent to a server or to any AI, and there is no account.</p>
       <p class="hint">They are kept until you reset the app or clear your browser data. Anyone who uses this browser can see them.</p>
       <p class="hint">PDF and Word files are read inside your browser and are not uploaded. Only their text is saved. The first time, the page downloads a file reader from cdnjs, which can see your internet address.</p>
       <p class="hint">The page loads its fonts from Google Fonts, and the site it is hosted on can see your internet address, like any website.</p>
@@ -2441,7 +2441,22 @@
     });
   }
 
+  // With no AI, the reply is looked up in the notes, so there is nothing to wait for.
+  function sendNotesChat(message) {
+    var mine = ctx;
+    var r = SL.notesReply(SL.materialText(ctx.material), message, ctx.quiz || null);
+    ctx.quiz = r.pending;
+    ctx.chat.turns = SL.trimHistory((ctx.chat.turns || []).concat([{ role: 'user', content: message }, { role: 'assistant', content: r.reply }]), 40);
+    ctx.chatError = '';
+    ctx.chatDraft = '';
+    saveChat(mine);
+    render();
+    var input = $('chatInput');
+    if (input) input.focus({ preventScroll: true });
+  }
+
   async function sendChat(message) {
+    if (ctx.env.maker) { sendNotesChat(message); return; }
     var mine = ctx;
     var controller = newController();
     var job = ctx.chatJob = { message: message, controller: controller, partial: '' };
@@ -2479,7 +2494,9 @@
     var turns = ctx.chat.turns || [];
     var list = el('div', { class: 'chatlist', role: 'log', 'aria-live': 'polite' });
     if (!turns.length && !ctx.chatJob) {
-      list.appendChild(el('div', { class: 'empty' }, [el('b', { text: 'Ask your teacher' }), 'Short answers from your notes. Ask anything.']));
+      list.appendChild(ctx.env.maker
+        ? el('div', { class: 'empty' }, [el('b', { text: 'Ask your notes' }), 'Look something up, or get quizzed. This isn’t AI: it only repeats what is in your notes.'])
+        : el('div', { class: 'empty' }, [el('b', { text: 'Ask your teacher' }), 'Short answers from your notes. Ask anything.']));
     }
     turns.forEach(function (t) { list.appendChild(bubbleEl(t)); });
     if (ctx.chatJob) {
@@ -2501,14 +2518,16 @@
     var bar = el('div', { class: 'chatbar' }, [box, ctx.chatJob ? el('button', { class: 'send', type: 'button', text: 'Stop', onclick: function () { ctx.chatJob.controller.abort(); } }) : send]);
     body.appendChild(bar);
     var tools = el('div', { class: 'tools-row' }, [
+      ctx.env.maker ? el('button', { class: 'chip', type: 'button', 'data-key': 'quiz', text: 'Quiz me', onclick: function () { sendNotesChat('Quiz me'); } }) : null,
       turns.length ? confirmButton('Clear chat', 'Tap again to clear', function () {
         if (ctx.chatJob) { ctx.chatJob.controller.abort(); ctx.chatJob = null; }
         ctx.chat.turns = [];
+        ctx.quiz = null;
         saveChat(mine);
         render();
       }) : null
     ]);
-    if (turns.length) body.appendChild(tools);
+    if (turns.length || ctx.env.maker) body.appendChild(tools);
     body.scrollTop = body.scrollHeight;
   };
 
@@ -2747,6 +2766,87 @@
     var b = plain(given);
     if (!a || !b) return false;
     return a === b || a + 's' === b || b + 's' === a || a + 'es' === b || b + 'es' === a;
+  };
+
+  // ---------- Chat from the notes: looks things up and quizzes. It never writes anything of its own. ----------
+  var SMALL = /^(a|an|the|is|are|was|were|be|am|do|does|did|of|in|on|at|to|for|and|or|it|its|this|that|what|whats|who|whos|when|where|why|how|which|can|could|would|you|me|my|i|about|tell|explain|define|definition|meaning|mean|means|please|give|with|from|by|as|has|have|had)$/;
+  var NOT_FOUND = 'I can’t find that in your notes. I only look things up in what you added. I’m not AI, so I can’t explain anything new. Try other words, or ask your teacher.';
+
+  function keyWords(s) {
+    return plain(s).split(' ').filter(function (w) { return w && !SMALL.test(w); })
+      .map(function (w) { return w.length > 3 ? w.replace(/s$/, '') : w; });
+  }
+
+  // Everything the chat can quote: each sentence of the notes, and each list with its heading.
+  function passages(text) {
+    var facts = SL.findFacts(text);
+    var out = [];
+    var listed = Object.create(null);
+    facts.forEach(function (f) {
+      if (f.type !== 'list') return;
+      var items = f.term.split('\n');
+      items.forEach(function (item) { listed[item] = true; });
+      listed[f.meaning + ':'] = true;
+      out.push({ text: f.meaning + ': ' + items.join(', '), about: f.meaning });
+    });
+    lines(text).forEach(function (line) {
+      var body = line.replace(BULLET, '');
+      if (!body || listed[stripEnd(body)] || listed[body]) return;
+      var pair = pairOf(body);
+      if (pair) { out.push({ text: clean(body), about: pair.term }); return; }
+      sentencesOf(body).forEach(function (sentence) {
+        var definition = definitionOf(sentence);
+        out.push({ text: clean(sentence), about: definition ? definition.term : '' });
+      });
+    });
+    return out;
+  }
+
+  // The lines that share most words with the question, or none if less than half of it is there.
+  function lookUp(text, question) {
+    var asked = keyWords(question);
+    if (!asked.length) return [];
+    var scored = passages(text).map(function (p, i) {
+      var have = keyWords(p.text);
+      var shared = asked.filter(function (w) { return have.indexOf(w) !== -1; }).length;
+      var about = keyWords(p.about);
+      var named = about.length && about.every(function (w) { return asked.indexOf(w) !== -1; });
+      return { text: p.text, at: i, share: shared / asked.length, named: !!named, score: shared / asked.length + (named ? 1 : 0) };
+    }).filter(function (p) { return p.named || p.share >= 0.5; });
+    if (!scored.length) return [];
+    var best = Math.max.apply(null, scored.map(function (p) { return p.score; }));
+    return scored.filter(function (p) { return p.score === best; })
+      .sort(function (a, b) { return a.at - b.at; }).slice(0, 3)
+      .map(function (p) { return p.text; });
+  }
+
+  function quizQuestion(text, random) {
+    var facts = SL.findFacts(text);
+    if (!facts.length) return { reply: 'There is nothing in your notes I can quiz you on yet. Add lines like “Mitochondria: makes energy”.', pending: null };
+    var q = written(facts[Math.floor(random() * facts.length)]);
+    return { reply: q.question, pending: { question: q.question, answer: q.answer } };
+  }
+
+  var QUIZ = /^(quiz|quiz me|test me|ask me|ask me a question|next|next one|another|another one|again)[.!?]*$/i;
+  var GIVE_UP = /^(idk|i dont know|i don t know|dont know|skip|pass|no idea|not sure)$/;
+  var ASKING = /\?\s*$|^(what|who|when|where|why|how|which|explain|define|tell me)\b/i;
+
+  // One turn of the chat. "pending" is the quiz question waiting for an answer, or null.
+  SL.notesReply = function (text, message, pending, random) {
+    var said = clean(String(message || ''));
+    var rand = random || Math.random;
+    if (QUIZ.test(said)) return quizQuestion(text, rand);
+    if (pending && !ASKING.test(said)) {
+      var answer = pending.answer.split('\n').join(', ');
+      var reply = SL.sameAnswer(answer, said) ? 'Yes, that’s right.'
+        : (GIVE_UP.test(plain(said)) ? 'No problem. ' : 'Not the same as your notes. ') + 'The answer in your notes is: ' + answer;
+      return { reply: reply + '\nSay “next” for another one.', pending: null };
+    }
+    if (/^(hi|hey|hello|help)[.!?]*$/i.test(said)) {
+      return { reply: 'Hi! Ask me about something in your notes, or say “quiz me”.', pending: null };
+    }
+    var found = lookUp(text, said);
+    return { reply: found.length ? 'From your notes:\n' + found.join('\n') : NOT_FOUND, pending: null };
   };
 })(window.SL);
 </script>
@@ -4143,7 +4243,6 @@
 
   var ICON_CHECK = '<svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
   var LOCAL_NOTE = 'Saved in this browser only. Clearing your browser data deletes it.';
-  var SOON = 'Chat: coming soon.';
   var NOTES_PRIVACY = 'Your notes stay in this browser. They are not uploaded or sent to any AI.';
   var IMPORTANCE = { low: 'Low', medium: 'Medium', high: 'High' };
 
@@ -4176,8 +4275,8 @@
   function study(a, start) {
     SL.openStudySpace(a, {
       maker: true, start: start, privacy: NOTES_PRIVACY,
-      stores: { materials: store.materials, sets: store.sets },
-      tabs: ['material', 'flashcards', 'practice', 'test'],
+      stores: { materials: store.materials, sets: store.sets, chats: store.chats },
+      tabs: ['material', 'flashcards', 'practice', 'test', 'chat'],
       editCards: function (assignment) {
         document.getElementById('studyDialog').close();
         cardsUI.open(assignment, function () { study(assignment, 'flashcards'); });
@@ -4245,7 +4344,7 @@
       var studyBtn = el('button', { class: 'chip strong', type: 'button', 'data-key': 'study:' + a.id, 'aria-label': 'Study ' + a.title, text: 'Study', onclick: function () { study(a); } });
       var edit = el('button', { class: 'chip', type: 'button', 'data-key': 'edit:' + a.id, 'aria-label': 'Edit ' + a.title, text: 'Edit', onclick: function () { openSheet(a); } });
       var del = el('button', { class: 'chip danger', type: 'button', 'data-key': 'del:' + a.id, 'aria-label': 'Delete ' + a.title, text: 'Delete', onclick: function () { removeAssignment(a); } });
-      li.appendChild(el('div', { class: 'more' }, [el('div', { class: 'chips' }, [studyBtn, edit, del]), el('p', { class: 'soon', text: SOON })]));
+      li.appendChild(el('div', { class: 'more' }, [el('div', { class: 'chips' }, [studyBtn, edit, del])]));
     }
     return li;
   }

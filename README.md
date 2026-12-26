@@ -22,17 +22,18 @@ The homework in the screenshots is made up.
 - See what to do next, ordered by priority and date, and watch the progress ring fill.
 - **Plan my week:** tap when school ends and it fits study blocks into your free time. Activities and days off are optional.
 - **Study tools:** paste your notes, or add a PDF or Word file, and get flashcards, practice questions and a practice test. You can fix any card or write your own.
+- **Chat:** ask about something in your notes, or say "quiz me".
 - Rename and recolour subjects.
 - Save a backup file, restore it, or reset everything.
 - Three colour themes, light and dark mode, and it works on a phone.
 
 **How the study tools work:** they use simple rules, not AI. Lines like `Mitochondria: makes energy`, sentences like "Osmosis is ...", lists under a heading, questions followed by answers, and sentences with a year work best. Plain paragraphs give fewer cards, and photos cannot be read.
 
-**Not available yet:** chat.
+**The chat is not AI.** It quotes the matching lines from your notes and checks quiz answers. If your notes do not cover something, it says so.
 
 ## Your data and privacy
 
-- Homework, notes, flashcards, questions, subjects, school times and your study plan are saved **only in this browser** (its local storage).
+- Homework, notes, flashcards, questions, chats, subjects, school times and your study plan are saved **only in this browser** (its local storage).
 - They are not sent to a server or to any AI.
 - They are kept until you reset the app or clear your browser data. Anyone who uses the same browser can see them.
 - Because it is saved only here, **make a backup** (Settings, then "Save a backup") if losing it would matter. A backup file contains everything you typed, so keep it somewhere private.
